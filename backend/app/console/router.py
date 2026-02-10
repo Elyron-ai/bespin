@@ -47,7 +47,7 @@ router = APIRouter(prefix="/console", tags=["console"])
 
 # Environment variables for console access
 DEV_CONSOLE_ENABLED = os.getenv("DEV_CONSOLE_ENABLED", "0") == "1"
-DEV_CONSOLE_KEY = os.getenv("DEV_CONSOLE_KEY", "dev-console-secret")
+DEV_CONSOLE_KEY = os.getenv("DEV_CONSOLE_KEY", "")
 
 # Allowed tables for the table viewer
 ALLOWED_TABLES = {
@@ -94,6 +94,10 @@ def verify_console_access(
     This avoids exposing the key in every link in the HTML.
     """
     if not DEV_CONSOLE_ENABLED:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+
+    # Reject if no console key is configured (prevents access with empty/default keys)
+    if not DEV_CONSOLE_KEY:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
     # Check session cookie first (for already authenticated sessions)
@@ -180,12 +184,13 @@ def set_session_cookie(response: Response, key: str | None) -> None:
     """Set session cookie if authenticated via key parameter."""
     if key:
         # Set HTTP-only cookie to avoid exposing key in subsequent requests
+        use_secure = os.getenv("COOKIE_SECURE", "1") == "1"
         response.set_cookie(
             key="console_session",
             value=DEV_CONSOLE_KEY,
             httponly=True,
             samesite="strict",
-            secure=False,  # Set to True in production with HTTPS
+            secure=use_secure,
             max_age=3600,  # 1 hour session
         )
 
@@ -272,7 +277,7 @@ def console_tenants(
             <td>{html.escape(t.name)}</td>
             <td>{html.escape(t.region or '')}</td>
             <td class="truncate">{html.escape(mask_api_key(t.api_key))}</td>
-            <td>{html.escape(t.created_at)}</td>
+            <td>{html.escape(str(t.created_at))}</td>
         </tr>
         """
 
@@ -310,7 +315,7 @@ def console_tenant_detail(
     users = db.query(GatewayUser).filter(GatewayUser.tenant_id == tenant_id).all()
     users_html = "<table><tr><th>User ID</th><th>Email</th><th>Role</th><th>Created At</th></tr>"
     for u in users:
-        users_html += f"<tr><td>{html.escape(u.user_id)}</td><td>{html.escape(u.email)}</td><td>{html.escape(u.role)}</td><td>{html.escape(u.created_at)}</td></tr>"
+        users_html += f"<tr><td>{html.escape(u.user_id)}</td><td>{html.escape(u.email)}</td><td>{html.escape(u.role)}</td><td>{html.escape(str(u.created_at))}</td></tr>"
     users_html += "</table>"
 
     # KPIs
@@ -324,7 +329,7 @@ def console_tenant_detail(
     briefs = db.query(Brief).filter(Brief.tenant_id == tenant_id).order_by(Brief.brief_date.desc()).limit(5).all()
     briefs_html = "<table><tr><th>Brief ID</th><th>Date</th><th>Window Days</th><th>Top N</th><th>Created At</th></tr>"
     for b in briefs:
-        briefs_html += f"<tr><td>{html.escape(b.brief_id)}</td><td>{html.escape(b.brief_date)}</td><td>{b.window_days}</td><td>{b.top_n}</td><td>{html.escape(b.created_at)}</td></tr>"
+        briefs_html += f"<tr><td>{html.escape(b.brief_id)}</td><td>{html.escape(b.brief_date)}</td><td>{b.window_days}</td><td>{b.top_n}</td><td>{html.escape(str(b.created_at))}</td></tr>"
     briefs_html += "</table>"
 
     # Recent outbox
@@ -379,7 +384,7 @@ def console_tenant_detail(
         <p><strong>Name:</strong> {html.escape(tenant.name)}</p>
         <p><strong>Region:</strong> {html.escape(tenant.region or '')}</p>
         <p><strong>API Key:</strong> <code>{html.escape(mask_api_key(tenant.api_key))}</code></p>
-        <p><strong>Created:</strong> {html.escape(tenant.created_at)}</p>
+        <p><strong>Created:</strong> {html.escape(str(tenant.created_at))}</p>
     </div>
 
     {sub_html}
@@ -621,7 +626,7 @@ def console_core_os(
             <td>{html.escape(a.title[:50])}...</td>
             <td>{html.escape(a.status)}</td>
             <td>{html.escape(a.action_type)}</td>
-            <td>{html.escape(a.created_at)}</td>
+            <td>{html.escape(str(a.created_at))}</td>
         </tr>"""
     actions_html += "</table>"
 
@@ -679,7 +684,7 @@ def console_core_os(
             <td>{html.escape(e.event_type)}</td>
             <td>{html.escape(e.entity_type)}/{html.escape(e.entity_id[:8])}...</td>
             <td>{html.escape(e.summary[:40])}...</td>
-            <td>{html.escape(e.created_at)}</td>
+            <td>{html.escape(str(e.created_at))}</td>
         </tr>"""
     timeline_html += "</table>"
 
@@ -719,7 +724,18 @@ def console_download_db(
     key: str | None = Query(None),
     _: bool = Depends(verify_console_access),
 ):
-    """Download the SQLite database file."""
+    """Download the SQLite database file.
+
+    WARNING: Disabled by default as the raw database file contains
+    sensitive data (API keys, tenant secrets). Set DEV_CONSOLE_ALLOW_DOWNLOAD=1
+    to enable in local development only.
+    """
+    allow_download = os.getenv("DEV_CONSOLE_ALLOW_DOWNLOAD", "0") == "1"
+    if not allow_download:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Database download disabled. Set DEV_CONSOLE_ALLOW_DOWNLOAD=1 to enable.",
+        )
     set_session_cookie(response, key)
     db_path = "./test.db"
     if not os.path.exists(db_path):

@@ -96,8 +96,6 @@ from app.gateway.tools import ToolContext, ToolNotFoundError, registry
 router = APIRouter(prefix="/v1", tags=["gateway"])
 
 
-# Alias for backward compatibility with existing code
-get_basic_tenant_context = get_tenant_context
 
 
 def generate_api_key() -> str:
@@ -169,7 +167,7 @@ def create_tenant(
 @router.post("/users", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def create_user(
     user_data: UserCreate,
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> UserResponse:
     """Create a new user under a tenant.
@@ -205,7 +203,7 @@ def create_user(
 # --- Tool Invocation Endpoint ---
 
 
-def get_tenant_context(
+def get_tenant_context_with_idempotency(
     x_tenant_id: Annotated[str | None, Header()] = None,
     x_user_id: Annotated[str | None, Header()] = None,
     x_api_key: Annotated[str | None, Header()] = None,
@@ -235,7 +233,7 @@ def get_tenant_context(
 @router.post("/tools/invoke", response_model=ToolInvokeResponse)
 def invoke_tool(
     request: ToolInvokeRequest,
-    context_and_key: Annotated[tuple[TenantContext, str], Depends(get_tenant_context)],
+    context_and_key: Annotated[tuple[TenantContext, str], Depends(get_tenant_context_with_idempotency)],
     db: Session = Depends(get_db),
 ) -> ToolInvokeResponse:
     """Invoke a tool with full tenant context, RBAC, idempotency, and auditing."""
@@ -340,7 +338,7 @@ def invoke_tool(
 @router.post("/kpis", response_model=KPIResponse, status_code=status.HTTP_201_CREATED)
 def create_kpi(
     kpi_data: KPICreate,
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> KPIResponse:
     """Create a new KPI definition.
@@ -394,7 +392,7 @@ def create_kpi(
 def bulk_ingest_kpi_points(
     kpi_id: str,
     request: KPIPointsBulkRequest,
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> KPIPointsBulkResponse:
     """Bulk ingest KPI data points.
@@ -472,7 +470,7 @@ def bulk_ingest_kpi_points(
 
 @router.get("/kpis", response_model=list[KPIResponse])
 def list_kpis(
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
     limit: int = 100,
     offset: int = 0,
@@ -508,7 +506,7 @@ def list_kpis(
 @router.get("/kpis/{kpi_id}/latest", response_model=KPILatestResponse)
 def get_kpi_latest(
     kpi_id: str,
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> KPILatestResponse:
     """Get the latest data point for a KPI.
@@ -561,7 +559,7 @@ def get_kpi_latest(
 @router.post("/briefs/materialize", response_model=BriefResponse, status_code=status.HTTP_200_OK)
 def materialize_brief(
     request: BriefMaterializeRequest,
-    context_and_key: Annotated[tuple[TenantContext, str], Depends(get_tenant_context)],
+    context_and_key: Annotated[tuple[TenantContext, str], Depends(get_tenant_context_with_idempotency)],
     db: Session = Depends(get_db),
 ) -> BriefResponse:
     """Materialize a daily brief for the tenant.
@@ -717,7 +715,7 @@ def materialize_brief(
 
 @router.get("/briefs/latest", response_model=BriefResponse)
 def get_latest_brief(
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> BriefResponse:
     """Get the most recent brief for the tenant.
@@ -753,7 +751,7 @@ def get_latest_brief(
 @router.get("/briefs/{date}", response_model=BriefResponse)
 def get_brief_by_date(
     date: str,
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> BriefResponse:
     """Get a brief by date.
@@ -792,7 +790,7 @@ def get_brief_by_date(
 
 @router.get("/notifications/prefs", response_model=NotificationPrefResponse)
 def get_notification_prefs(
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> NotificationPrefResponse:
     """Get notification preferences for the current user.
@@ -820,7 +818,7 @@ def get_notification_prefs(
 @router.put("/notifications/prefs", response_model=NotificationPrefResponse)
 def update_notification_prefs(
     request: NotificationPrefRequest,
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> NotificationPrefResponse:
     """Update notification preferences for the current user."""
@@ -857,7 +855,7 @@ def update_notification_prefs(
 
 @router.get("/notifications/outbox", response_model=NotificationOutboxResponse)
 def list_notifications(
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
     date: str | None = None,
     status: str | None = None,
@@ -896,7 +894,7 @@ def list_notifications(
 @router.post("/notifications/{notification_id}/ack")
 def ack_notification(
     notification_id: int,
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> NotificationOutboxItem:
     """Acknowledge a notification.
@@ -937,7 +935,7 @@ def ack_notification(
 @router.post("/jobs/daily-brief", response_model=DailyBriefRunnerResponse)
 def run_daily_brief_job(
     request: DailyBriefRunnerRequest,
-    context_and_key: Annotated[tuple[TenantContext, str], Depends(get_tenant_context)],
+    context_and_key: Annotated[tuple[TenantContext, str], Depends(get_tenant_context_with_idempotency)],
     db: Session = Depends(get_db),
 ) -> DailyBriefRunnerResponse:
     """Run the daily brief job: materialize brief and enqueue notifications.
@@ -1202,7 +1200,7 @@ def run_daily_brief_job(
 @router.post("/conversations", response_model=ConversationResponse, status_code=status.HTTP_201_CREATED)
 def create_conversation(
     request: ConversationCreate,
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> ConversationResponse:
     """Create a new conversation.
@@ -1236,7 +1234,7 @@ def create_conversation(
 
 @router.get("/conversations", response_model=ConversationListResponse)
 def list_conversations(
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
     limit: int = 50,
     offset: int = 0,
@@ -1278,7 +1276,7 @@ def list_conversations(
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetailResponse)
 def get_conversation(
     conversation_id: str,
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> ConversationDetailResponse:
     """Get a conversation with its messages.
@@ -1333,53 +1331,21 @@ def get_conversation(
 
 
 def _compute_kpi_summary(db: Session, tenant_id: str, kpi_id: str, window_days: int = 7) -> dict:
-    """Compute KPI summary (reusing logic from tools.py)."""
-    from datetime import timedelta
+    """Compute KPI summary by delegating to the kpi_summary tool."""
+    tool_ctx = ToolContext(tenant_id=tenant_id, db=db)
+    result = registry.invoke("kpi_summary", {"kpi_id": kpi_id, "window_days": window_days}, context=tool_ctx)
 
-    kpi = db.query(KPIDefinition).filter(
-        KPIDefinition.kpi_id == kpi_id,
-        KPIDefinition.tenant_id == tenant_id,
-    ).first()
-    if not kpi:
-        return {"error": f"KPI '{kpi_id}' not found"}
+    # Enrich with name/unit if the tool returned successfully
+    if "error" not in result:
+        kpi = db.query(KPIDefinition).filter(
+            KPIDefinition.kpi_id == kpi_id,
+            KPIDefinition.tenant_id == tenant_id,
+        ).first()
+        if kpi:
+            result["name"] = kpi.name
+            result["unit"] = kpi.unit
 
-    latest_point = db.query(KPIPoint).filter(
-        KPIPoint.tenant_id == tenant_id,
-        KPIPoint.kpi_id == kpi_id,
-    ).order_by(KPIPoint.ts.desc()).first()
-
-    if not latest_point:
-        return {"error": f"No data points found for KPI '{kpi_id}'"}
-
-    latest_ts = datetime.fromisoformat(latest_point.ts.replace("Z", "+00:00"))
-    window_start = latest_ts - timedelta(days=window_days)
-    window_start_str = window_start.isoformat().replace("+00:00", "Z")
-
-    start_point = db.query(KPIPoint).filter(
-        KPIPoint.tenant_id == tenant_id,
-        KPIPoint.kpi_id == kpi_id,
-        KPIPoint.ts >= window_start_str,
-        KPIPoint.ts <= latest_point.ts,
-    ).order_by(KPIPoint.ts.asc()).first()
-
-    if not start_point:
-        start_point = latest_point
-
-    delta_abs = latest_point.value - start_point.value
-    if start_point.value == 0:
-        delta_pct = None
-    else:
-        delta_pct = (delta_abs / start_point.value) * 100
-
-    return {
-        "kpi_id": kpi_id,
-        "name": kpi.name,
-        "unit": kpi.unit,
-        "latest": {"ts": latest_point.ts, "value": latest_point.value},
-        "start": {"ts": start_point.ts, "value": start_point.value},
-        "delta_abs": delta_abs,
-        "delta_pct": delta_pct,
-    }
+    return result
 
 
 def _route_intent(
@@ -1537,7 +1503,7 @@ def _route_intent(
 @router.post("/cofounder/chat", response_model=ChatResponse)
 def cofounder_chat(
     request: ChatRequest,
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> ChatResponse:
     """Send a message to the Cofounder AI assistant.
@@ -1666,7 +1632,7 @@ def cofounder_chat(
 
 @router.get("/limits", response_model=TenantLimitsResponse)
 def get_limits(
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> TenantLimitsResponse:
     """Get the current tenant's daily limits.
@@ -1699,7 +1665,7 @@ def get_limits(
 @router.put("/limits", response_model=TenantLimitsResponse)
 def update_limits(
     request: TenantLimitsUpdateRequest,
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
 ) -> TenantLimitsResponse:
     """Update the current tenant's daily limits.
@@ -1754,7 +1720,7 @@ def update_limits(
 
 @router.get("/usage/daily", response_model=DailyUsageResponse)
 def get_daily_usage(
-    context: Annotated[TenantContext, Depends(get_basic_tenant_context)],
+    context: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Session = Depends(get_db),
     date: str | None = None,
 ) -> DailyUsageResponse:

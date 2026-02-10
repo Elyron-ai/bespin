@@ -32,17 +32,22 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.disabled = os.environ.get("RATE_LIMIT_DISABLED", "0") == "1"
         self.rate_limit = int(os.environ.get("RATE_LIMIT_TENANT_CREATE", rate_limit))
         self.window_seconds = int(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", window_seconds))
+        self.trust_proxy = os.environ.get("TRUST_PROXY", "0") == "1"
         self.requests: dict[str, list[float]] = defaultdict(list)
         self.lock = Lock()
         # Paths to rate limit
         self.rate_limited_paths = {"/v1/tenants": "POST"}
 
     def _get_client_ip(self, request: Request) -> str:
-        """Get client IP from request, checking X-Forwarded-For header."""
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            # Take the first IP in the chain (original client)
-            return forwarded.split(",")[0].strip()
+        """Get client IP from request.
+
+        Only trusts X-Forwarded-For when TRUST_PROXY=1 is set, preventing
+        attackers from spoofing their IP to bypass rate limiting.
+        """
+        if self.trust_proxy:
+            forwarded = request.headers.get("X-Forwarded-For")
+            if forwarded:
+                return forwarded.split(",")[0].strip()
         return request.client.host if request.client else "unknown"
 
     def _cleanup_old_requests(self, ip: str, current_time: float) -> None:
@@ -105,6 +110,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
         # Permissions policy (restrict browser features)
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+
+        # HSTS - enforce HTTPS connections
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+
+        # Content Security Policy for API responses
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
 
         # Cache control for API responses (prevent sensitive data caching)
         if not request.url.path.startswith("/console") and not request.url.path.startswith("/ui"):
@@ -176,9 +187,9 @@ async def healthz():
             return {"status": "ok", "database": "connected"}
         finally:
             db.close()
-    except Exception as e:
+    except Exception:
         from fastapi import HTTPException, status
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"status": "unhealthy", "database": "disconnected", "error": str(e)},
+            detail={"status": "unhealthy", "database": "disconnected"},
         )
