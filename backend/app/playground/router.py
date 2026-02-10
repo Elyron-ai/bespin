@@ -9,7 +9,7 @@ router = APIRouter(tags=["playground"])
 # Environment variable to enable/disable Playground UI
 PLAYGROUND_UI_ENABLED = os.getenv("PLAYGROUND_UI_ENABLED", "0") == "1"
 DEV_CONSOLE_ENABLED = os.getenv("DEV_CONSOLE_ENABLED", "0") == "1"
-DEV_CONSOLE_KEY = os.getenv("DEV_CONSOLE_KEY", "dev-console-secret")
+DEV_CONSOLE_KEY = os.getenv("DEV_CONSOLE_KEY", "")
 
 
 PLAYGROUND_HTML = """<!DOCTYPE html>
